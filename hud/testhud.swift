@@ -1649,11 +1649,63 @@ final class HUD: NSObject, NSApplicationDelegate {
     private func composeAlert(_ p: Progress) -> NSAttributedString {
         let status = p.status ?? "running"
         let foreground = (status == "running") ? palette.alertRunFg : palette.alertDoneFg
-        return NSAttributedString(string: handoffLine(status), attributes: [
+        let out = NSMutableAttributedString()
+        // 运行态先画「键盘 + 鼠标」两个单色图标，再写"先别动鼠标键盘"——
+        // 让"现在别碰的是哪两个设备"一眼可辨，而不必读完整句。
+        // 用 SF Symbols 单色符号上色，**不用彩色 emoji**（色板规矩，见 `handoffLine` 的注释）。
+        if status != "done" && status != "failed" {
+            // `computermouse` 在旧系统上可能没有，退回同样能读懂的 `magicmouse`。
+            let mouseSymbol = NSImage(systemSymbolName: "computermouse", accessibilityDescription: nil) != nil
+                ? "computermouse" : "magicmouse"
+            for (i, symbol) in ["keyboard", mouseSymbol].enumerated() {
+                guard let icon = deviceIcon(symbol, color: foreground, pointSize: Look.base - 1) else { continue }
+                if i > 0 { out.append(NSAttributedString(string: " ", attributes: [.font: Look.alertFont])) }
+                out.append(icon)
+            }
+            if out.length > 0 {
+                out.append(NSAttributedString(string: "  ", attributes: [.font: Look.alertFont]))
+            }
+        }
+        out.append(NSAttributedString(string: handoffLine(status), attributes: [
             .font: Look.alertFont,
             .foregroundColor: foreground,
             .paragraphStyle: Look.para(indent: Look.inset),
-        ])
+        ]))
+        return out
+    }
+
+    /// 色带上的设备图标：SF Symbols 单色符号，渲染成 3x 位图后按色带前景色上色，
+    /// 这样 Retina 下不发糊，也不需要额外准备图片资源。
+    private func deviceIcon(_ symbol: String, color: NSColor, pointSize: CGFloat) -> NSAttributedString? {
+        guard let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else { return nil }
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+        guard let sym = base.withSymbolConfiguration(config) else { return nil }
+        let size = sym.size
+        let scale: CGFloat = 3
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                         pixelsWide: Int(ceil(size.width * scale)),
+                                         pixelsHigh: Int(ceil(size.height * scale)),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                         isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        if let g = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = g
+            sym.draw(in: NSRect(origin: .zero, size: size))
+            // `sourceAtop` 只给有像素的地方上色，符号的透明边缘保持不变。
+            color.set()
+            NSRect(origin: .zero, size: size).fill(using: .sourceAtop)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let tinted = NSImage(size: size)
+        tinted.addRepresentation(rep)
+        let attachment = NSTextAttachment()
+        attachment.image = tinted
+        attachment.bounds = CGRect(x: 0, y: -1.5, width: size.width, height: size.height)
+        let piece = NSMutableAttributedString(attachment: attachment)
+        piece.addAttribute(.font, value: Look.alertFont, range: NSRange(location: 0, length: piece.length))
+        return piece
     }
 
     /// 色带底色 —— 由当前状态与算出来的那套配色决定（不是固定色）。
