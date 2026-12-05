@@ -139,6 +139,20 @@ private enum Look {
         return false
     }()
 
+    /// 是否把面板所在区域的**屏幕快照**贴成面板底（**默认关**）。
+    ///
+    /// 2026-12-05 修「浮层下面有前几秒钟的背景残影」：快照天生是"过去某一刻"的画面 —— 采样每 0.7 秒
+    /// 才跑一次，而且亮度/跨度变化不够大时根本不应用（见 `refreshTheme` 的 guard）；背景一滚动、一切页，
+    /// 面板底下露出的就还是旧画面。关掉之后，半透明蒙层直接叠在**实时**背景上：
+    /// 静态页面上与快照版逐像素一致，背景一动立刻跟上，残影从机制上消失。
+    /// 想对比老行为用 `DSH_TESTHUD_SNAPSHOT=1`。
+    static let backdropSnapshot: Bool = {
+        if let s = ProcessInfo.processInfo.environment["DSH_TESTHUD_SNAPSHOT"] {
+            return !(s == "0" || s.lowercased() == "false")
+        }
+        return false
+    }()
+
     /// 描边粗细，**占字号的百分比**。Apple 的规则：**负值 = 填充 + 描边**，正值只描边（空心字）。
     /// 这个符号很关键 —— 早先试过正值那版，画出来是一圈空壳，看着像"描边没渲染出来"，其实就是符号反了。
     static let strokeWidthPercent: CGFloat = {
@@ -735,9 +749,9 @@ final class HUD: NSObject, NSApplicationDelegate {
         blurView.wantsLayer = true
         blurView.layer?.cornerRadius = Look.cornerRadius
         blurView.layer?.masksToBounds = true
-        // 变色龙 V2：**不显示快照** —— 面板要的是"真透明"（直接透出实时背景），而不是贴一张背景的拷贝。
-        // 采样本身照旧保留（配色还要用它的均值与跨度）。
-        blurView.isHidden = Look.transparentPanel
+        // 快照默认不显示（`Look.backdropSnapshot`）：面板要的是**实时**背景，而不是贴一张会过期的拷贝。
+        // 采样本身照旧保留（配色还要用它的均值与跨度）。纯透明模式（V2）当然也不显示。
+        blurView.isHidden = Look.transparentPanel || !Look.backdropSnapshot
         root.addSubview(blurView)
 
         // 面板底：一层半透明色，颜色与不透明度都由 backdrop 反解（见 Theme）。
@@ -1179,7 +1193,9 @@ final class HUD: NSObject, NSApplicationDelegate {
                 self.spread = spread
                 self.backdropColor = meanColor
                 self.sampledSize = size
-                if let snapshot {
+                // 只在需要快照模式时套用图像；默认面板底是**实时**背景（半透明蒙层直接透出），
+                // 贴一张采样瞬间的拷贝反而会在背景变化时露出旧画面（残影，2026-12-05 用户报）。
+                if let snapshot, Look.backdropSnapshot {
                     // **点尺寸必须按 scale 折算**。`size: .zero` 会把像素尺寸当成点尺寸，
                     // 于是这张 2x 的图先被视图压回一半、再由屏幕拉一次 —— 两次重采样，
                     // 背景文字就发虚发淡了（2026-10-09 与采样分辨率一起修掉）。
@@ -1275,8 +1291,9 @@ final class HUD: NSObject, NSApplicationDelegate {
             // 跨度是"这个风险有多大"的唯一量度，底图该压多平、由它决定。
             let spread = count > 0 ? CGFloat(pct(0.90) - pct(0.10)) : 0
 
-            // 面板那块位置的一份快照 —— 它会成为面板的底。**2026-10-09 起不模糊**：
-            // 用户要求"看得见被覆盖的文字"，见 `Look.backdropBlurSigma`。
+            // 面板那块位置的一份快照 —— **只在 `Look.backdropSnapshot` 打开时生成**。
+            // 默认关：面板底直接透出实时背景；生成它反而会在背景变化时露出旧画面（残影）。
+            // **2026-10-09 起不模糊**：用户要求"看得见被覆盖的文字"，见 `Look.backdropBlurSigma`。
             var blurred: CGImage?
             /// 面板底的**等效背景亮度** —— 会被换成"底图真实的均值"，见下面。
             var effective = luminance
@@ -1315,7 +1332,9 @@ final class HUD: NSObject, NSApplicationDelegate {
                     ])
                     // 亮度单独一次，保证它是压在对比度**之后**的线性偏移（同一个 filter 里的先后顺序不可靠）
                     .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: offset])
-                blurred = CIContext().createCGImage(blurredCI, from: ci.extent)
+                if Look.backdropSnapshot {
+                    blurred = CIContext().createCGImage(blurredCI, from: ci.extent)
+                }
                 // 量出**底图真正的平均亮度**，拿它当 backdrop —— 而不是采样均值。
                 // 两者在浅色背景下只差 0.001，在深色背景下能差一倍：CIColorControls 工作在
                 // **线性**空间，而采样均值是在 **gamma** 空间（0~255 直接加权）算的，中间还隔着

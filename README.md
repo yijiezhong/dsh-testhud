@@ -106,7 +106,9 @@ The height has a ceiling, so with enough content the upper part is pushed outsid
 
 **Every colour on the panel must exist in the Apple swatch** — the 22 colours on page 1 of the swatch (`Apple色板/1Apple配色色卡.key`, on this machine under `$HOME/PARA/8.Code/AIDoc/设计规范/`): 9 neutrals + 3 blues + 10 functional. The single source of truth in code is `ApplePalette` in `hud/testhud.swift`, all built in **sRGB** (`calibrated*` constructors shift the values).
 
-**Chameleon V2 (2026-10-09)**: the panel's ground is **fully transparent** — no fill, no backdrop snapshot; only text and a hairline border remain. Whatever is underneath stays visible, and the panel's own text is kept legible on any backdrop by three things (stroke + shadow + colour):
+**Panel ground and backdrop (corrected 2026-12-05)**: the default is a **translucent fill layered directly over the live backdrop** (`Look.alphaFloor` from 0.50, solved from the measured backdrop brightness); the panel **no longer pins a screen snapshot underneath**. A snapshot is inherently a picture from a past instant (captured every 0.7 s, and only applied when the brightness/spread changed enough), so as soon as the backdrop scrolled, switched pages or played video, the area under the panel kept showing a picture from seconds earlier — the "background ghost from a few seconds ago" the user reported. The snapshot mode is kept behind `DSH_TESTHUD_SNAPSHOT=1` for comparison only.
+
+**Chameleon V2 (2026-10-09, optional path)**: with `Look.transparentPanel = true` the panel's ground is **fully transparent** — no fill, no backdrop snapshot; only text and a hairline border remain. Whatever is underneath stays visible, and the panel's own text is kept legible on any backdrop by three things (stroke + shadow + colour):
 
 | Part | Light appearance | Dark appearance |
 |---|---|---|

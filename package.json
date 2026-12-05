@@ -1,6 +1,6 @@
 {
   "name": "dsh-testhud",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "On-screen progress HUD for automated tests in DeepSeek Harness: what is being tested, each step's expectation vs actual result, elapsed time, and whether the waiting human may take back the mouse and keyboard.",
   "keywords": [
     "deepseek",
@@ -56,5 +56,5 @@
   "bugs": {
     "url": "https://github.com/yijiezhong/dsh-testhud/issues"
   },
-  "build": "20261129124851"
+  "build": "20261205104535"
 }
